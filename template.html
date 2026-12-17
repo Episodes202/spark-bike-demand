@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>骑行需求分析</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #eef3f5;
+      color: #163348;
+      margin: auto;
+      padding: 24px;
+      max-width: 1240px;
+      font:
+        16px "Microsoft YaHei",
+        sans-serif;
+    }
+    header,
+    section,
+    nav,
+    article {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 26px;
+      margin: 0 0 5px;
+    }
+    small,
+    footer {
+      color: #51687b;
+    }
+    select,
+    button {
+      font: inherit;
+      background: white;
+      border: 1px solid #cbd9df;
+      border-radius: 7px;
+      padding: 8px;
+      color: inherit;
+    }
+    button {
+      background: #16465a;
+      color: white;
+      cursor: pointer;
+    }
+    main,
+    section {
+      margin: 16px 0;
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+    section {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    div,
+    aside {
+      background: white;
+      border-radius: 12px;
+      padding: 17px 21px;
+    }
+    b {
+      display: block;
+      font: bold 29px Arial;
+      margin-top: 5px;
+    }
+    h3 {
+      margin: 0;
+      font-size: 18px;
+    }
+    em {
+      color: #008477;
+      font-style: normal;
+    }
+    i {
+      color: #c4561a;
+      font-style: normal;
+    }
+    svg {
+      width: 100%;
+      display: block;
+      margin-top: 14px;
+    }
+    text {
+      font: 15px Arial;
+      fill: #355060;
+    }
+    p {
+      margin: 14px 0 0;
+      cursor: pointer;
+    }
+    span {
+      height: 9px;
+      display: block;
+      background: #edf2f6;
+      margin-top: 5px;
+      border-radius: 4px;
+    }
+    u {
+      display: block;
+      height: 100%;
+      border-radius: 4px;
+    }
+    strong {
+      float: right;
+      font-family: Arial;
+    }
+    table {
+      width: 100%;
+      text-align: right;
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      padding: 7px;
+      border-bottom: 1px solid #e5ecee;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    footer {
+      margin: 12px;
+      font-size: 13px;
+    }
+    @media (max-width: 830px) {
+      main {
+        display: block;
+      }
+      section {
+        grid-template-columns: 1fr 1fr;
+      }
+      aside {
+        margin-top: 10px;
+        overflow: auto;
+      }
+      body {
+        padding: 10px;
+        font-size: 14px;
+      }
+    }
+  </style>
+  <header>
+    <label
+      ><h1>共享单车需求分析</h1>
+      <small>华盛顿特区　/　2012 年第四季度　/　Spark ML</small></label
+    >
+    <nav>
+      <select id="month" aria-label="月份">
+        <option value="">全季度</option>
+        <option>10</option>
+        <option>11</option>
+        <option>12</option></select
+      ><select id="day" aria-label="日期类型">
+        <option value="">全部日期</option>
+        <option value="1">工作日</option>
+        <option value="0">非工作日</option></select
+      ><select id="model" aria-label="模型"></select
+      ><button id="save">导出 CSV</button>
+    </nav>
+  </header>
+  <section id="stats"></section>
+  <main>
+    <aside>
+      <article>
+        <h3>各时刻平均租借量（次）</h3>
+        <label><em>━ 实际</em>　<i>┄ 预测</i></label>
+      </article>
+      <svg viewBox="0 0 640 240" id="plot"></svg>
+    </aside>
+    <aside>
+      <article>
+        <h3>模型对比</h3>
+        <small>MAE 越低越好</small>
+      </article>
+      <label id="bars"></label>
+    </aside>
+  </main>
+  <aside>
+    <article>
+      <h3>绝对误差最大的 5 个小时</h3>
+      <small>偏差 = 预测 − 实际</small>
+    </article>
+    <table>
+      <thead>
+        <tr>
+          <th>日期与时刻</th>
+          <th>上周同期</th>
+          <th>实际</th>
+          <th>预测</th>
+          <th>偏差</th>
+        </tr>
+      </thead>
+      <tbody id="detail"></tbody>
+    </table>
+  </aside>
+  <footer>
+    数据来源　UCI Bike Sharing · H. Fanaee-T · CC BY
+    4.0　　按已观测小时统计，缺失时段不补零。点击模型条形可切换预测。
+  </footer>
+  <script>
+    const data = __DATA__,
+      names = {
+        weekRF: "周滞后森林",
+        naive: "上周同期",
+        mean: "分组均值",
+        rf: "日历森林",
+        slotRF: "时段森林",
+      },
+      el = (id) => document.getElementById(id);
+    for (let r of data) r.naive = r.lag < 0 ? r.mean : r.lag;
+    for (let k in names) el("model").add(new Option(names[k], k));
+    const avg = (a, f) => a.reduce((s, r) => s + f(r), 0) / a.length;
+    function draw() {
+      const a = data.filter(
+          (r) =>
+            (!el("month").value || r.dteday.slice(5, 7) == el("month").value) &&
+            (!el("day").value || r.workingday == el("day").value),
+        ),
+        m = el("model").value;
+      const err = (r) => r[m] - r.cnt,
+        scores = Object.keys(names)
+          .map((k) => [k, avg(a, (r) => Math.abs(r[k] - r.cnt))])
+          .sort((a, b) => a[1] - b[1]);
+      el("stats").innerHTML = [
+        "观测小时",
+        "租借总次数",
+        "平均绝对误差 MAE",
+        "均方根误差 RMSE",
+      ]
+        .map(
+          (t, j) =>
+            "<div>" +
+            t +
+            "<b>" +
+            [
+              a.length.toLocaleString(),
+              a.reduce((s, r) => s + r.cnt, 0).toLocaleString(),
+              avg(a, (r) => Math.abs(err(r))).toFixed(2),
+              Math.sqrt(avg(a, (r) => err(r) ** 2)).toFixed(2),
+            ][j] +
+            "</b></div>",
+        )
+        .join("");
+      el("bars").innerHTML = scores
+        .map(
+          ([k, v]) =>
+            `<p onclick="document.getElementById('model').value='${k}';draw()"><strong>${v.toFixed(2)}</strong>${names[k]}<span><u style="width:${(100 * v) / scores[4][1]}%;background:${k == m ? "#008477" : "#93afbf"}"></u></span></p>`,
+        )
+        .join("");
+      let hours = Array.from({ length: 24 }, (_, h) =>
+          a.filter((r) => r.hr == h),
+        ),
+        x = (h) => 46 + h * 25,
+        y = (v) => 209 - v * 0.196,
+        s = "";
+      for (let i = 0; i <= 1000; i += 200)
+        s += `<path stroke="#dce7ec" d="M42 ${y(i)}H630"/><text x="0" y="${y(i) + 5}">${i}</text>`;
+      hours.forEach((_, h) => {
+        if (h % 2 == 0 || h == 23)
+          s += `<text x="${x(h)}" y="232" text-anchor="middle">${h}</text>`;
+      });
+      for (let k of ["cnt", m]) {
+        let color = k == m ? "#d36120" : "#008477",
+          pts = hours.map((a, h) => [x(h), y(avg(a, (r) => r[k]))]);
+        s += `<polyline fill="none" stroke="${color}" stroke-width="3.5" stroke-dasharray="${k == m ? "7 4" : "none"}" points="${pts.join(" ")}"/>`;
+        pts.forEach(
+          ([cx, cy], h) =>
+            (s += `<circle cx="${cx}" cy="${cy}" r="3.6" fill="${color}"><title>${h} 时 · ${names[k] || "实际"} ${avg(hours[h], (r) => r[k]).toFixed(1)}</title></circle>`),
+        );
+      }
+      el("plot").innerHTML = s;
+      el("detail").innerHTML = [...a]
+        .sort((r, t) => Math.abs(err(t)) - Math.abs(err(r)))
+        .slice(0, 5)
+        .map(
+          (r) =>
+            `<tr><td>${r.dteday}　${r.hr}:00</td><td>${r.lag < 0 ? "缺失" : r.lag}</td><td>${r.cnt}</td><td>${r[m].toFixed(1)}</td><td>${err(r).toFixed(1)}</td></tr>`,
+        )
+        .join("");
+      el("save").onclick = () => {
+        let link = document.createElement("a");
+        link.href = URL.createObjectURL(
+          new Blob([[Object.keys(a[0]), ...a.map(Object.values)].join("\n")], {
+            type: "text/csv",
+          }),
+        );
+        link.download = "demand.csv";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      };
+    }
+    document.onchange = draw;
+    draw();
+  </script>
+</html>
